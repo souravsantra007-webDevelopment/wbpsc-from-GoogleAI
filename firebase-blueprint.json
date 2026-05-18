@@ -1,0 +1,87 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "User profile with role",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "displayName": { "type": "string" },
+        "photoURL": { "type": "string" },
+        "role": { "type": "string", "enum": ["student", "admin", "super-admin"] },
+        "createdAt": { "type": "object", "description": "Firestore timestamp" }
+      },
+      "required": ["uid", "role"]
+    },
+    "Exam": {
+      "title": "Exam",
+      "description": "Mock test configuration",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "type": { "type": "string", "enum": ["WBCS", "Clerkship", "Miscellaneous"] },
+        "duration": { "type": "number", "description": "Duration in minutes" },
+        "totalMarks": { "type": "number" },
+        "isPaid": { "type": "boolean" },
+        "createdAt": { "type": "object" },
+        "createdBy": { "type": "string" }
+      },
+      "required": ["title", "type", "duration", "totalMarks", "isPaid", "createdAt", "createdBy"]
+    },
+    "Question": {
+      "title": "Question",
+      "description": "A single question belonging to an Exam",
+      "type": "object",
+      "properties": {
+        "examId": { "type": "string" },
+        "text": { "type": "string" },
+        "options": { "type": "array", "items": { "type": "string" } },
+        "correctOptionIndex": { "type": "number" },
+        "explanation": { "type": "string" }
+      },
+      "required": ["examId", "text", "options", "correctOptionIndex"]
+    },
+    "Attempt": {
+      "title": "Attempt",
+      "description": "A user's attempt on an exam",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "userPhotoURL": { "type": "string" },
+        "examId": { "type": "string" },
+        "examTitle": { "type": "string" },
+        "score": { "type": "number" },
+        "answers": { 
+          "type": "object", 
+          "additionalProperties": { "type": "number" },
+          "description": "Map of questionId to selectedOptionIndex"
+        },
+        "startedAt": { "type": "object" },
+        "submittedAt": { "type": "object" },
+        "status": { "type": "string", "enum": ["in-progress", "completed"] }
+      },
+      "required": ["userId", "userName", "examId", "examTitle", "startedAt", "status", "answers"]
+    }
+  },
+  "firestore": {
+    "users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Stores user profile and RBAC roles."
+    },
+    "exams/{examId}": {
+      "schema": { "$ref": "#/entities/Exam" },
+      "description": "Stores exam metadata. Created by admins."
+    },
+    "exams/{examId}/questions/{questionId}": {
+      "schema": { "$ref": "#/entities/Question" },
+      "description": "Stores questions for a specific exam. Created by admins."
+    },
+    "attempts/{attemptId}": {
+      "schema": { "$ref": "#/entities/Attempt" },
+      "description": "Stores student attempts for exams."
+    }
+  }
+}

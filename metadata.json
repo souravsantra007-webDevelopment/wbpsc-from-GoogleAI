@@ -1,0 +1,8 @@
+{
+  "name": "Remix: WBPSC Mock Test Portal",
+  "description": "A modern web portal for West Bengal Government Exam mock test practice.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

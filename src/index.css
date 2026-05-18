@@ -1,0 +1,9 @@
+@import "tailwindcss";
+
+@theme {
+  --color-psc-blue: #004e8a;
+  --color-psc-blue-dark: #003865;
+  --color-psc-brown: #f97316;
+  --color-psc-brown-light: #fb923c;
+  --color-psc-brown-dark: #cc5500;
+}
