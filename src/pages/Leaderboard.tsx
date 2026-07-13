@@ -1,17 +1,15 @@
 import React, { useState, useEffect } from 'react';
-import { collection, query, where, orderBy, getDocs, limit } from 'firebase/firestore';
-import { db } from '../lib/firebase';
+import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { Trophy, Medal, Search, AlertCircle } from 'lucide-react';
-import { handleFirestoreError, OperationType } from '../lib/firestore-error-handler';
 import logo from '../assets/images/regenerated_image_1779111869605.png';
 
 interface LeaderboardEntry {
   id: string;
-  userId: string;
-  userName: string;
-  userPhotoURL: string;
-  examId: string;
-  examTitle: string;
+  user_id: string;
+  user_name: string;
+  user_photo_url: string;
+  exam_id: string;
+  exam_title: string;
   score: number;
 }
 
@@ -22,27 +20,25 @@ export default function Leaderboard() {
 
   useEffect(() => {
     const fetchLeaderboard = async () => {
+      if (!isSupabaseConfigured) {
+        setLoading(false);
+        return;
+      }
       setLoading(true);
       setIndexError(null);
       try {
-        // Fetch top 50 completed attempts overall
-        // Note: For a production app, we would query by examId. For this demo, we'll show global top attempts.
-        // Requires a composite index: status ASC, score DESC
-        const q = query(
-          collection(db, 'attempts'), 
-          where('status', '==', 'completed'), 
-          orderBy('score', 'desc'), 
-          limit(50)
-        );
-        const querySnapshot = await getDocs(q);
-        const data = querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })) as LeaderboardEntry[];
-        setEntries(data);
+        const { data, error } = await supabase
+          .from('attempts')
+          .select('*')
+          .eq('status', 'completed')
+          .order('score', { ascending: false })
+          .limit(50);
+          
+        if (error) throw error;
+        setEntries(data as LeaderboardEntry[]);
       } catch (error: any) {
-        if (error.message?.includes('FAILED_PRECONDITION') || error.message?.includes('index')) {
-           setIndexError(error.message);
-        } else {
-           handleFirestoreError(error, OperationType.GET, 'attempts');
-        }
+        console.error("Error fetching leaderboard", error);
+        setIndexError(error.message || "Failed to load leaderboard");
       } finally {
         setLoading(false);
       }
@@ -63,9 +59,8 @@ export default function Leaderboard() {
         <div className="bg-red-50 border-l-4 border-red-500 p-4 rounded text-red-700 text-sm flex items-start">
            <AlertCircle className="w-5 h-5 mr-3 shrink-0" />
            <div>
-             <h3 className="font-bold mb-1">Index Required</h3>
-             <p>The leaderboard requires a composite index to run correctly.</p>
-             <p className="font-mono bg-red-100 p-2 mt-2 rounded text-xs break-all">{indexError}</p>
+             <h3 className="font-bold mb-1">Could not load leaderboard</h3>
+             <p>{indexError}</p>
            </div>
         </div>
       ) : loading ? (
@@ -96,15 +91,15 @@ export default function Leaderboard() {
                   </td>
                   <td className="px-6 py-4">
                     <div className="flex items-center">
-                      {entry.userPhotoURL ? 
-                         <img src={entry.userPhotoURL} alt="" className="w-8 h-8 rounded-full mr-3 border border-slate-200 shadow-sm" /> : 
-                         <div className="w-8 h-8 bg-psc-brown text-white rounded-full mr-3 flex items-center justify-center font-bold text-xs">{entry.userName.charAt(0).toUpperCase()}</div>
+                      {entry.user_photo_url ? 
+                         <img src={entry.user_photo_url} alt="" className="w-8 h-8 rounded-full mr-3 border border-slate-200 shadow-sm" /> : 
+                         <div className="w-8 h-8 bg-psc-brown text-white rounded-full mr-3 flex items-center justify-center font-bold text-xs">{(entry.user_name || 'U').charAt(0).toUpperCase()}</div>
                       }
-                      <span className="font-bold text-slate-800">{entry.userName}</span>
+                      <span className="font-bold text-slate-800">{entry.user_name}</span>
                     </div>
                   </td>
                   <td className="px-6 py-4">
-                    <span className="bg-slate-100 text-psc-blue-dark px-3 py-1 rounded-full text-xs font-semibold">{entry.examTitle}</span>
+                    <span className="bg-slate-100 text-psc-blue-dark px-3 py-1 rounded-full text-xs font-semibold">{entry.exam_title}</span>
                   </td>
                   <td className="px-6 py-4 text-right font-extrabold text-psc-blue-dark text-lg">
                     {entry.score}

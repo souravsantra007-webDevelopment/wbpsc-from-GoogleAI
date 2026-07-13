@@ -6,7 +6,7 @@ import { FileText, Award, Clock, User as UserIcon, LogIn, ChevronDown, ChevronRi
 import logo from '../assets/images/regenerated_image_1779111869605.png';
 
 export default function Home() {
-  const { user, signInWithGoogle } = useAuth();
+  const { user, setShowAuthModal } = useAuth();
   const [isWhatsNewOpen, setIsWhatsNewOpen] = useState(false);
   
   return (
@@ -42,13 +42,18 @@ export default function Home() {
             <div className={`${isWhatsNewOpen ? 'block' : 'hidden'} md:block flex-grow`}>
               <ul className="p-4 space-y-4 text-sm text-slate-700 divide-y divide-slate-100">
                 <li className="pt-2 uppercase text-xs font-semibold leading-relaxed">
-                  <span className="text-psc-blue">Upcoming Exam Schedule</span> <span className="bg-red-600 text-white px-1.5 py-0.5 text-[10px] rounded shrink-0 animate-pulse font-bold ml-1">NEW</span>
+                  <Link to="/pyq-miscellaneous-2023" className="text-psc-brown-dark hover:text-psc-blue cursor-pointer transition-colors flex items-center">
+                    <span>Solved Paper of MISCELLANEOUS SERVICES PRELIMINARY, 2023</span>
+                    <span className="bg-red-600 text-white px-1.5 py-0.5 text-[10px] rounded shrink-0 animate-pulse font-bold ml-2">NEW</span>
+                  </Link>
                 </li>
-                <li className="pt-4 uppercase text-xs font-semibold leading-relaxed text-psc-brown-dark hover:text-psc-blue cursor-pointer transition-colors">
-                  Solved Paper of WBCS PRELIMINARY, 2023
+                <li className="pt-4 uppercase text-xs font-semibold leading-relaxed">
+                  <span className="text-psc-blue">Upcoming Exam Schedule</span>
                 </li>
-                <li className="pt-4 uppercase text-xs font-semibold leading-relaxed text-psc-brown-dark hover:text-psc-blue cursor-pointer transition-colors">
-                  Solved Paper of MISCELLANEOUS SERVICES PRELIMINARY, 2023
+                <li className="pt-4">
+                  <a href="#" className="uppercase text-xs font-semibold leading-relaxed text-psc-brown-dark hover:text-psc-blue cursor-pointer transition-colors">
+                    Solved Paper of WBCS PRELIMINARY, 2023
+                  </a>
                 </li>
               </ul>
             </div>
@@ -66,7 +71,7 @@ export default function Home() {
               
               <div className="pt-4 sm:pt-6">
               {!user ? (
-                   <button onClick={signInWithGoogle} className="bg-psc-brown hover:bg-psc-brown-dark text-white font-bold px-6 sm:px-10 py-3 sm:py-4 rounded shadow-xl border-b-4 border-psc-brown-dark active:border-b-0 active:translate-y-px transition-all uppercase tracking-widest text-[15px] sm:text-xl animate-bounce hover:animate-none ring-4 ring-amber-300 ring-opacity-50">
+                   <button onClick={() => setShowAuthModal(true)} className="bg-psc-brown hover:bg-psc-brown-dark text-white font-bold px-6 sm:px-10 py-3 sm:py-4 rounded shadow-xl border-b-4 border-psc-brown-dark active:border-b-0 active:translate-y-px transition-all uppercase tracking-widest text-[15px] sm:text-xl animate-bounce hover:animate-none ring-4 ring-amber-300 ring-opacity-50">
                      Start test for Free !
                    </button>
               ) : (
@@ -112,7 +117,7 @@ export default function Home() {
                ) : (
                  <>
                    <div className="block px-4 py-3 text-xs font-semibold text-psc-brown-dark bg-amber-50">Please Login against your Account</div>
-                   <button onClick={signInWithGoogle} className="w-full text-left px-4 py-3.5 text-xs font-bold hover:bg-slate-50 hover:text-psc-blue uppercase tracking-wider transition-colors flex items-center justify-between text-slate-700">
+                   <button onClick={() => setShowAuthModal(true)} className="w-full text-left px-4 py-3.5 text-xs font-bold hover:bg-slate-50 hover:text-psc-blue uppercase tracking-wider transition-colors flex items-center justify-between text-slate-700">
                      <span>Login / Register</span>
                      <LogIn className="w-4 h-4 text-slate-400" />
                    </button>

@@ -7,3 +7,5 @@
   --color-psc-brown-light: #fb923c;
   --color-psc-brown-dark: #cc5500;
 }
+
+@variant dark (&:where(.dark, .dark *));

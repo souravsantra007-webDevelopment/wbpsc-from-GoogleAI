@@ -1,21 +1,21 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../contexts/AuthContext';
-import { collection, query, where, getDocs, getDoc, doc } from 'firebase/firestore';
-import { db } from '../lib/firebase';
-import { handleFirestoreError, OperationType } from '../lib/firestore-error-handler';
+import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { Award, Clock, Activity, FileText, PlayCircle } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
 interface AttemptData {
   id: string;
-  examId: string;
-  userId: string;
+  exam_id: string;
+  user_id: string;
   score: number;
   status: string;
-  startedAt?: any;
+  started_at?: any;
   examTitle: string;
   totalMarks: number;
+  examTypeCategory?: string;
+  examIsPaid?: boolean;
 }
 
 export default function Dashboard() {
@@ -25,44 +25,64 @@ export default function Dashboard() {
 
   useEffect(() => {
     const fetchAttempts = async () => {
+      if (!isSupabaseConfigured) {
+        setLoading(false);
+        return;
+      }
       if (!user) return;
       try {
-        const q = query(
-          collection(db, 'attempts'), 
-          where('userId', '==', user.uid)
-        );
-        const querySnapshot = await getDocs(q);
+        const { data: attemptsData, error } = await supabase
+          .from('attempts')
+          .select('*')
+          .eq('user_id', user.uid || user.id || 'none');
+        
+        if (error) throw error;
         
         // Fetch exam details for each attempt
-        const attemptsData = await Promise.all(
-          querySnapshot.docs.map(async (docSnap) => {
-             const data = docSnap.data();
-             let examData: any = { title: 'Unknown Exam', totalMarks: 100 };
-             try {
-                const examSnap = await getDoc(doc(db, 'exams', data.examId));
-                if (examSnap.exists()) {
-                   examData = examSnap.data();
-                }
-             } catch(e) {}
-             return {
-                id: docSnap.id,
-                ...(data as Omit<AttemptData, 'id' | 'examTitle' | 'totalMarks'>),
-                examTitle: examData.title,
-                totalMarks: examData.totalMarks,
-             } as AttemptData;
-          })
-        );
-        
-        // Sort by startedAt descending using toMillis() if available
-        attemptsData.sort((a, b) => {
-           const timeA = a.startedAt?.toMillis ? a.startedAt.toMillis() : 0;
-           const timeB = b.startedAt?.toMillis ? b.startedAt.toMillis() : 0;
-           return timeB - timeA;
-        });
+        if (attemptsData) {
+          const detailedAttempts = await Promise.all(
+            attemptsData.map(async (data: any) => {
+               let examTitle = 'Unknown Exam';
+               let totalMarks = 100;
+               let examTypeCategory = 'miscellaneous';
+               let examIsPaid = false;
+               try {
+                  if (data.exam_id) {
+                    const { data: examData, error: examError } = await supabase
+                      .from('exams')
+                      .select('title, total_marks, type, is_paid')
+                      .eq('id', data.exam_id)
+                      .single();
+                    
+                    if (examData && !examError) {
+                       examTitle = examData.title;
+                       totalMarks = examData.total_marks;
+                       examTypeCategory = examData.type || 'miscellaneous';
+                       examIsPaid = !!examData.is_paid;
+                    }
+                  }
+               } catch(e) {}
+               return {
+                  ...data,
+                  examTitle,
+                  totalMarks,
+                  examTypeCategory,
+                  examIsPaid,
+               } as AttemptData;
+            })
+          );
+          
+          // Sort by started_at descending
+          detailedAttempts.sort((a, b) => {
+             const timeA = new Date(a.started_at).getTime();
+             const timeB = new Date(b.started_at).getTime();
+             return timeB - timeA;
+          });
 
-        setAttempts(attemptsData);
+          setAttempts(detailedAttempts);
+        }
       } catch (error) {
-        handleFirestoreError(error, OperationType.GET, 'attempts');
+        console.error("Error fetching attempts", error);
       } finally {
         setLoading(false);
       }
@@ -78,22 +98,34 @@ export default function Dashboard() {
   // Prepare chart data (last 5 attempts)
   const chartData = completedAttempts.slice(0, 5).reverse().map(a => ({
      name: a.examTitle.substring(0, 10) + '...',
-     score: a.score,
+     score: a.score || 0,
      total: a.totalMarks,
-     percentage: Math.round((a.score / a.totalMarks) * 100)
+     percentage: Math.round(((a.score || 0) / a.totalMarks) * 100)
   }));
 
   const avgPercentage = completedAttempts.length > 0 
-     ? Math.round(completedAttempts.reduce((acc, a) => acc + (a.score / a.totalMarks) * 100, 0) / completedAttempts.length) 
+     ? Math.round(completedAttempts.reduce((acc, a) => acc + ((a.score || 0) / a.totalMarks) * 100, 0) / completedAttempts.length) 
      : 0;
 
   return (
     <div className="space-y-6">
-      <div className="bg-white rounded border border-blue-200 p-6 flex items-center shadow-sm">
-         <img src={user.photoURL || ''} alt="avatar" className="w-16 h-16 rounded-full border-2 border-[#004e8a] mr-4" />
-         <div>
-            <h2 className="text-2xl font-bold text-slate-800">Welcome, {profile?.displayName || user.email}</h2>
-            <p className="text-slate-500 font-medium">{profile?.role === 'admin' ? 'Administrator' : 'Student'} Profile</p>
+      <div className="bg-white rounded border border-blue-200 p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
+         <div className="flex items-center">
+            <img src={profile?.photoURL || user.photoURL || undefined} alt="avatar" className="w-16 h-16 rounded-full border-2 border-[#004e8a] mr-4 text-xs object-cover" />
+            <div>
+               <h2 className="text-2xl font-bold text-slate-800">Welcome, {profile?.displayName || user.email || 'Student'}</h2>
+               <p className="text-slate-500 font-medium">
+                 {profile?.role === 'super-admin' || profile?.role === 'admin' ? (
+                   <span className="inline-flex items-center text-purple-700 font-bold bg-purple-50 border border-purple-200 px-2 py-0.5 rounded text-xs uppercase tracking-wider">
+                     Administrator Profile
+                   </span>
+                 ) : (
+                   <span className="inline-flex items-center text-slate-600 font-bold bg-slate-100 border border-slate-200 px-2 py-0.5 rounded text-xs uppercase tracking-wider">
+                     Student Profile
+                   </span>
+                 )}
+               </p>
+            </div>
          </div>
       </div>
 
@@ -184,7 +216,7 @@ export default function Dashboard() {
                   {attempts.map(attempt => (
                     <tr key={attempt.id} className="bg-white border-b hover:bg-slate-50 transition-colors">
                       <td className="px-6 py-4 whitespace-nowrap">
-                        {attempt.startedAt?.toDate ? attempt.startedAt.toDate().toLocaleDateString() : 'N/A'}
+                        {attempt.started_at ? new Date(attempt.started_at).toLocaleDateString() : 'N/A'}
                       </td>
                       <td className="px-6 py-4 font-medium text-slate-900">{attempt.examTitle}</td>
                       <td className="px-6 py-4 text-center">
@@ -195,13 +227,13 @@ export default function Dashboard() {
                         )}
                       </td>
                       <td className="px-6 py-4 text-center font-bold">
-                        {attempt.status === 'completed' ? `${attempt.score} / ${attempt.totalMarks}` : '-'}
+                        {attempt.status === 'completed' ? `${attempt.score || 0} / ${attempt.totalMarks}` : '-'}
                       </td>
                       <td className="px-6 py-4 text-right">
                         {attempt.status === 'completed' ? (
                           <Link to={`/result/${attempt.id}`} className="text-blue-600 hover:text-blue-800 hover:underline font-medium">View Result</Link>
                         ) : (
-                          <Link to={`/test/${attempt.id}`} className="text-amber-600 hover:text-amber-800 hover:underline font-medium flex items-center justify-end"><PlayCircle className="w-4 h-4 mr-1" /> Resume</Link>
+                          <Link to={`/wbpscportal/mocktest/${(attempt.examTypeCategory || 'miscellaneous').toLowerCase()}/${attempt.examIsPaid ? 'premiumTest' : 'freeTest'}/${attempt.exam_id}?attempt=${attempt.id}`} className="text-amber-600 hover:text-amber-800 hover:underline font-medium flex items-center justify-end"><PlayCircle className="w-4 h-4 mr-1" /> Resume</Link>
                         )}
                       </td>
                     </tr>

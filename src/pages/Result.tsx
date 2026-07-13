@@ -1,9 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
-import { doc, getDoc, collection, getDocs, query, where } from 'firebase/firestore';
-import { db } from '../lib/firebase';
-import { handleFirestoreError, OperationType } from '../lib/firestore-error-handler';
+import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { CheckCircle, XCircle, ArrowLeft, Award, HelpCircle } from 'lucide-react';
 
 export default function Result() {
@@ -18,34 +16,58 @@ export default function Result() {
 
   useEffect(() => {
     const fetchData = async () => {
+      if (!isSupabaseConfigured) {
+        setLoading(false);
+        return;
+      }
       if (!attemptId || !user) return;
       try {
-        const attemptRef = doc(db, 'attempts', attemptId);
-        const attemptSnap = await getDoc(attemptRef);
-        if (!attemptSnap.exists() || attemptSnap.data().userId !== user.uid) {
+        const { data: attemptData, error: attemptError } = await supabase
+          .from('attempts')
+          .select('*')
+          .eq('id', attemptId)
+          .single();
+
+        if (attemptError || !attemptData) {
            navigate('/dashboard');
            return;
         }
-        const attemptData = attemptSnap.data();
-        if (attemptData.status !== 'completed') {
-           navigate(`/test/${attemptId}`);
+
+        if (attemptData.user_id !== (user.uid || user.id)) {
+           navigate('/dashboard');
            return;
         }
+
+        if (attemptData.status !== 'completed') {
+           navigate(`/test/${attemptData.exam_id}?attempt=${attemptId}`);
+           return;
+        }
+        
         setAttempt(attemptData);
 
-        const examRef = doc(db, 'exams', attemptData.examId);
-        const examSnap = await getDoc(examRef);
-        if (examSnap.exists()) {
-           setExam(examSnap.data());
+        if (!attemptData.exam_id) throw new Error('Missing exam context');
+        const { data: examData, error: examError } = await supabase
+          .from('exams')
+          .select('*')
+          .eq('id', attemptData.exam_id)
+          .single();
+
+        if (examData && !examError) {
+           setExam(examData);
            
-           const qRef = collection(db, 'exams', examSnap.id, 'questions');
-           const qSnap = await getDocs(query(qRef, where('examId', '==', examSnap.id)));
-           const qData = qSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-           setQuestions(qData);
+           if (!examData.id) throw new Error('Missing exam ID');
+           const { data: qData, error: qError } = await supabase
+             .from('questions')
+             .select('*')
+             .eq('exam_id', examData.id);
+             
+           if (qData && !qError) {
+             setQuestions(qData);
+           }
         }
 
       } catch (error) {
-         handleFirestoreError(error, OperationType.GET, 'attempts/result');
+         console.error("Error fetching result", error);
       } finally {
         setLoading(false);
       }
@@ -56,14 +78,14 @@ export default function Result() {
   if (loading) return <div className="text-center py-20 text-slate-500">Loading Result...</div>;
   if (!attempt || !exam) return <div className="text-center py-20 text-slate-500">Result not found.</div>;
 
-  const pointsPerQuestion = exam.totalMarks / (questions.length || 1);
-  const correctCount = Math.round(attempt.score / pointsPerQuestion);
+  const pointsPerQuestion = exam.total_marks / (questions.length || 1);
+  const correctCount = Math.round(attempt.score / pointsPerQuestion) || 0;
   const totalQuestions = questions.length;
   const attemptedCount = Object.keys(attempt.answers || {}).length;
   const incorrectCount = attemptedCount - correctCount;
   const unattemptedCount = totalQuestions - attemptedCount;
   
-  const percentage = Math.round((attempt.score / exam.totalMarks) * 100);
+  const percentage = exam.total_marks > 0 ? Math.round(((attempt.score || 0) / exam.total_marks) * 100) : 0;
 
   return (
     <div className="space-y-6 max-w-4xl mx-auto w-full">
@@ -87,7 +109,7 @@ export default function Result() {
          
          <div className="grid grid-cols-2 md:grid-cols-4 divide-x divide-slate-100 border-b border-slate-100 text-center bg-slate-50">
             <div className="p-4">
-               <div className="text-2xl font-bold text-slate-800">{attempt.score} <span className="text-sm font-normal text-slate-500">/ {exam.totalMarks}</span></div>
+               <div className="text-2xl font-bold text-slate-800">{attempt.score || 0} <span className="text-sm font-normal text-slate-500">/ {exam.total_marks}</span></div>
                <div className="text-xs font-semibold text-slate-500 uppercase mt-1">Marks Obtained</div>
             </div>
             <div className="p-4">
@@ -112,7 +134,7 @@ export default function Result() {
          <div className="divide-y divide-slate-100">
             {questions.map((q, idx) => {
                const userAnswer = attempt.answers?.[q.id];
-               const isCorrect = userAnswer === q.correctOptionIndex;
+               const isCorrect = userAnswer === q.correct_option_index;
                const isUnattempted = userAnswer === undefined;
                
                return (
@@ -141,7 +163,7 @@ export default function Result() {
                                  let bgClass = "bg-white border-slate-200";
                                  let textClass = "text-slate-600";
                                  
-                                 if (optIdx === q.correctOptionIndex) {
+                                 if (optIdx === q.correct_option_index) {
                                     bgClass = "bg-green-50 border-green-300 shadow-sm";
                                     textClass = "text-green-800 font-medium";
                                  } else if (optIdx === userAnswer) {
@@ -152,8 +174,8 @@ export default function Result() {
                                  return (
                                     <div key={optIdx} className={`p-3 border rounded text-sm ${bgClass} ${textClass}`}>
                                        {optIdx + 1}. {opt}
-                                       {optIdx === q.correctOptionIndex && <span className="float-right text-xs bg-green-200 text-green-800 px-2 rounded-full">Correct</span>}
-                                       {optIdx === userAnswer && optIdx !== q.correctOptionIndex && <span className="float-right text-xs bg-red-200 text-red-800 px-2 rounded-full">Your Answer</span>}
+                                       {optIdx === q.correct_option_index && <span className="float-right text-xs bg-green-200 text-green-800 px-2 rounded-full">Correct</span>}
+                                       {optIdx === userAnswer && optIdx !== q.correct_option_index && <span className="float-right text-xs bg-red-200 text-red-800 px-2 rounded-full">Your Answer</span>}
                                     </div>
                                  );
                               })}

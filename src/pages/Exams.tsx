@@ -1,9 +1,7 @@
 // Exams page implementation
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../contexts/AuthContext';
-import { collection, getDocs, query, where, addDoc, serverTimestamp, doc, getDoc } from 'firebase/firestore';
-import { db } from '../lib/firebase';
-import { handleFirestoreError, OperationType } from '../lib/firestore-error-handler';
+import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { Clock, Award, PlayCircle, Lock } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
@@ -12,8 +10,8 @@ interface Exam {
   title: string;
   type: string;
   duration: number;
-  totalMarks: number;
-  isPaid: boolean;
+  total_marks: number;
+  is_paid: boolean;
 }
 
 export default function Exams() {
@@ -25,16 +23,16 @@ export default function Exams() {
 
   useEffect(() => {
     const fetchExams = async () => {
+      if (!isSupabaseConfigured) {
+        setLoading(false);
+        return;
+      }
       try {
-        const q = query(collection(db, 'exams'));
-        const querySnapshot = await getDocs(q);
-        const examsData = querySnapshot.docs.map(doc => ({
-          id: doc.id,
-          ...doc.data()
-        })) as Exam[];
-        setExams(examsData);
+        const { data, error } = await supabase.from('exams').select('*');
+        if (error) throw error;
+        setExams(data as Exam[]);
       } catch (error) {
-         handleFirestoreError(error, OperationType.GET, 'exams');
+         console.error("Error fetching exams", error);
       } finally {
         setLoading(false);
       }
@@ -48,8 +46,8 @@ export default function Exams() {
       return;
     }
     
-    // Check if the user is allowed to take paid tests. We might have a subscription check here.
-    if (exam.isPaid && profile?.role !== 'admin') {
+    // Check if the user is allowed to take paid tests.
+    if (exam.is_paid && profile?.role !== 'admin' && profile?.role !== 'super-admin') {
       alert("This is a premium test. Please subscribe to access it.");
       // Redirect to pricing/subscription page
       return;
@@ -57,21 +55,25 @@ export default function Exams() {
 
     try {
       // Create a new Attempt
-      const docRef = await addDoc(collection(db, 'attempts'), {
-        userId: user.uid,
-        userName: profile?.displayName || user.email || 'Anonymous',
-        userPhotoURL: profile?.photoURL || user.photoURL || '',
-        examId: exam.id,
-        examTitle: exam.title,
+      const { data, error } = await supabase.from('attempts').insert({
+        user_id: user.uid || user.id,
+        user_name: profile?.displayName || user.email || 'Anonymous',
+        user_photo_url: profile?.photoURL || user.photoURL || '',
+        exam_id: exam.id,
+        exam_title: exam.title,
         score: 0,
         answers: {},
-        status: 'in-progress',
-        startedAt: serverTimestamp()
-      });
-      // Redirect to test taking page 
-      navigate(`/test/${docRef.id}`);
+        status: 'in-progress'
+      }).select('id').single();
+
+      if (error) throw error;
+      
+      // Redirect to test taking page with custom structured URL
+      const category = (exam.type || 'miscellaneous').toLowerCase();
+      const examType = exam.is_paid ? 'premiumTest' : 'freeTest';
+      navigate(`/wbpscportal/mocktest/${category}/${examType}/${exam.id}?attempt=${data.id}`);
     } catch (error) {
-       handleFirestoreError(error, OperationType.CREATE, 'attempts');
+       console.error("Error creating attempt", error);
        alert("Could not start the exam. Please try again.");
     }
   };
@@ -110,7 +112,7 @@ export default function Exams() {
             <div key={exam.id} className="bg-white rounded border border-psc-brown-light shadow-sm hover:shadow-md transition-shadow overflow-hidden flex flex-col">
               <div className="bg-slate-50 px-4 py-3 border-b border-psc-brown-light flex justify-between items-center">
                 <span className="text-xs font-extrabold uppercase tracking-widest text-psc-blue">{exam.type}</span>
-                {exam.isPaid ? (
+                {exam.is_paid ? (
                   <span className="bg-amber-100 text-amber-900 text-[10px] font-bold px-2 py-1 rounded-full flex items-center shadow-sm border border-amber-200"><Lock className="w-3 h-3 mr-1" /> PREMIUM</span>
                 ) : (
                   <span className="bg-green-50 text-green-800 text-[10px] font-bold px-2 py-1 rounded-full shadow-sm border border-green-200">FREE</span>
@@ -126,7 +128,7 @@ export default function Exams() {
                   </div>
                   <div className="flex items-center text-psc-brown-dark">
                      <Award className="w-4 h-4 mr-2" />
-                     {exam.totalMarks} marks
+                     {exam.total_marks} marks
                   </div>
                 </div>
                 
